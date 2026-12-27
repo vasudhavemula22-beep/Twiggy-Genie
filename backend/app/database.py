@@ -14,13 +14,16 @@ class Base(DeclarativeBase):
 
 def _build_engine(database_url: str) -> Engine:
     connect_args: dict = {}
+    engine_kwargs: dict = {"pool_pre_ping": True, "future": True}
     if database_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False, "timeout": 30}
+    else:
+        # Recycle pooled SSL sockets (e.g., Neon serverless Postgres) before idle drops
+        engine_kwargs["pool_recycle"] = 300
     eng = create_engine(
         database_url,
         connect_args=connect_args,
-        pool_pre_ping=True,
-        future=True,
+        **engine_kwargs,
     )
     if database_url.startswith("sqlite"):
         @event.listens_for(eng, "connect")

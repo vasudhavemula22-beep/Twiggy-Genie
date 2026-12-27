@@ -11,6 +11,13 @@ import type {
 } from '../types';
 
 const TOKEN_KEY = 'twiggy_genie_token';
+const API_BASE = (((import.meta as any).env?.VITE_API_BASE_URL as string | undefined) || '')
+  .trim()
+  .replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -43,7 +50,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(apiUrl(path), { ...options, headers });
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     let code: string | undefined;
@@ -162,7 +169,7 @@ export async function streamGenieChat(
   onEvent: (evt: StreamEvent) => void
 ): Promise<void> {
   const token = getStoredToken();
-  const res = await fetch('/api/agent/chat/stream', {
+  const res = await fetch(apiUrl('/api/agent/chat/stream'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

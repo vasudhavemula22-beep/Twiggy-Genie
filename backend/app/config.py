@@ -1,6 +1,7 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+import os
 from pathlib import Path
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -35,8 +36,8 @@ class Settings(BaseSettings):
     )
     gemini_model: str = "gemini-3.5-flash-lite"
 
-    # MCP server URL that the Genie agent connects to
-    mcp_server_url: str = "http://127.0.0.1:8000/mcp"
+    # MCP server URL that the Genie agent connects to (defaults dynamically to PORT when set)
+    mcp_server_url: str | None = None
 
     # Delivery ETA & pricing
     avg_city_speed_kmph: float = 22.0
@@ -83,6 +84,15 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
+    # Normalize Postgres scheme for SQLAlchemy + psycopg v3 while preserving all query parameters (e.g., Neon SSL params)
+    if s.database_url.startswith("postgres://"):
+        s.database_url = "postgresql+psycopg://" + s.database_url[len("postgres://"):]
+    elif s.database_url.startswith("postgresql://"):
+        s.database_url = "postgresql+psycopg://" + s.database_url[len("postgresql://"):]
+    # Derive loopback MCP_SERVER_URL from assigned PORT (e.g. Render) when not explicitly set
+    if not s.mcp_server_url or not s.mcp_server_url.strip():
+        port = os.environ.get("PORT", "8000").strip() or "8000"
+        s.mcp_server_url = f"http://127.0.0.1:{port}/mcp"
     # Resolve relative SQLite paths against BACKEND_DIR so running scripts from
     # project root vs backend/ always uses the exact same database file.
     if s.database_url.startswith("sqlite:///./"):

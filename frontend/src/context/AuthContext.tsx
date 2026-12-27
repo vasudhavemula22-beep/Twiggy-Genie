@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, getStoredToken, setStoredToken } from '../services/api';
+import { api, apiUrl, getStoredToken, setStoredToken } from '../services/api';
 import type { Cart, Order, User } from '../types';
 
 interface AuthContextValue {
@@ -78,7 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Live SSE subscription for real-time cart & order tracking updates (G3)
   useEffect(() => {
     if (!token || !user) return;
-    const es = new EventSource(`/api/events/stream?token=${encodeURIComponent(token)}`);
+    const es = new EventSource(apiUrl(`/api/events/stream?token=${encodeURIComponent(token)}`));
     es.addEventListener('cart_update', (e: MessageEvent) => {
       try {
         setCart(JSON.parse(e.data));
