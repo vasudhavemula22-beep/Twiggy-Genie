@@ -53,6 +53,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!t) {
       setUser(null);
       setCart(null);
+      setLatestOrderUpdate(null);
       setLoading(false);
       return;
     }
@@ -66,6 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(null);
       setUser(null);
       setCart(null);
+      setLatestOrderUpdate(null);
     } finally {
       setLoading(false);
     }
@@ -77,9 +79,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Live SSE subscription for real-time cart & order tracking updates (G3)
   useEffect(() => {
-    if (!token || !user) return;
+    if (!token || !user) {
+      setLatestOrderUpdate(null);
+      return;
+    }
+    let active = true;
     const es = new EventSource(apiUrl(`/api/events/stream?token=${encodeURIComponent(token)}`));
     es.addEventListener('cart_update', (e: MessageEvent) => {
+      if (!active) return;
       try {
         setCart(JSON.parse(e.data));
       } catch {
@@ -87,6 +94,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
     es.addEventListener('order_update', (e: MessageEvent) => {
+      if (!active) return;
       try {
         setLatestOrderUpdate(JSON.parse(e.data));
       } catch {
@@ -94,12 +102,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
     return () => {
+      active = false;
       es.close();
+      setLatestOrderUpdate(null);
     };
-  }, [token, user]);
+  }, [token, user?.id]);
 
   const login = async (email: string, password: string) => {
     const res = await api.login(email, password);
+    setLatestOrderUpdate(null);
     setStoredToken(res.access_token);
     setToken(res.access_token);
     setUser(res.user);
@@ -118,6 +129,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pincode?: string;
   }) => {
     const res = await api.register(payload);
+    setLatestOrderUpdate(null);
     setStoredToken(res.access_token);
     setToken(res.access_token);
     setUser(res.user);
@@ -134,6 +146,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(null);
     setUser(null);
     setCart(null);
+    setLatestOrderUpdate(null);
   };
 
   return (
