@@ -148,3 +148,67 @@ def test_docker_compose_overrides_dataset_dir_for_container():
     data = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
     backend_env = data["services"]["backend"]["environment"]
     assert backend_env.get("DATASET_DIR") == "/app/data/twiggy_genie_v1"
+
+
+def test_pizza_unavailable_in_hyderabad_honestly_empty(client):
+    """Dataset has zero pizza dishes globally; Hyderabad search must return 0 honestly."""
+    tok = _eval_token(client, diet="nonveg", city="Hyderabad")
+    with SessionLocal() as db:
+        uid = authenticate_bearer_token(db, tok).id
+    ctx_tok = current_user_id_ctx.set(uid)
+    try:
+        res = tool_search_restaurants(query="pizza", city="Hyderabad", only_open=True)
+    finally:
+        current_user_id_ctx.reset(ctx_tok)
+    assert res.count == 0
+    assert "19 of 20 restaurants are currently open in Hyderabad" in res.note
+    assert "matching open restaurants do exist in other cities" not in res.note.lower()
+
+
+def test_sweets_and_mithai_map_to_desserts_without_false_seafood_match(client):
+    """sweet/sweets/mithai map to Desserts cuisine, never matching Seafood R040 Sweet Express 40."""
+    # Hyderabad: 0 results + cross-city hint Bengaluru (5), Delhi (3), Pune (4)
+    hyd_tok = _eval_token(client, diet="veg", city="Hyderabad")
+    with SessionLocal() as db:
+        hyd_uid = authenticate_bearer_token(db, hyd_tok).id
+    ctx_tok = current_user_id_ctx.set(hyd_uid)
+    try:
+        hyd_res = tool_search_restaurants(query="sweets", city="Hyderabad", only_open=True)
+    finally:
+        current_user_id_ctx.reset(ctx_tok)
+    assert hyd_res.count == 0
+    assert "Bengaluru (5)" in hyd_res.note
+    assert "Delhi (3)" in hyd_res.note
+    assert "Pune (4)" in hyd_res.note
+    assert "R040" not in hyd_res.note
+
+    # Bengaluru: 5 open Desserts restaurants
+    blr_tok = _eval_token(client, diet="veg", city="Bengaluru")
+    blr_res = client.get("/api/restaurants?city=Bengaluru&query=sweets&only_open=true&limit=25", headers=_h(blr_tok)).json()
+    assert blr_res["count"] == 5
+    assert all(r["cuisine"] == "Desserts" and r["is_open"] is True for r in blr_res["restaurants"])
+
+    # Delhi: 3 open Desserts restaurants; closed R039 Sweet Kitchen 39 excluded
+    del_tok = _eval_token(client, diet="veg", city="Delhi")
+    del_res = client.get("/api/restaurants?city=Delhi&query=sweets&only_open=true&limit=25", headers=_h(del_tok)).json()
+    del_ids = {r["id"] for r in del_res["restaurants"]}
+    assert del_res["count"] == 3
+    assert "R039" not in del_ids
+    assert all(r["cuisine"] == "Desserts" and r["is_open"] is True for r in del_res["restaurants"])
+
+    # Pune: mithai returns 4 open Desserts restaurants
+    pune_tok = _eval_token(client, diet="veg", city="Pune")
+    pune_res = client.get("/api/restaurants?city=Pune&query=mithai&only_open=true&limit=25", headers=_h(pune_tok)).json()
+    assert pune_res["count"] == 4
+    assert all(r["cuisine"] == "Desserts" and r["is_open"] is True for r in pune_res["restaurants"])
+
+    # Peanut-allergic profile: Peanut Chikki excluded from safe menu results & blocked from cart
+    pn_tok = _eval_token(client, diet="veg", city="Bengaluru")
+    client.put("/api/profile", json={"allergens": ["peanut"]}, headers=_h(pn_tok))
+    menu = client.get("/api/restaurants/R007/menu", headers=_h(pn_tok)).json()
+    chikki_dishes = [d for d in menu["dishes"] if "peanut chikki" in d["name"].lower()]
+    assert chikki_dishes, "Expected Peanut Chikki in R007 dataset menu"
+    assert all(d["safe_for_user"] is False and d["allergen_ok"] is False for d in chikki_dishes)
+    blocked = client.post("/api/cart/items", json={"dish_id": chikki_dishes[0]["id"], "quantity": 1}, headers=_h(pn_tok))
+    assert blocked.status_code == 400
+    assert blocked.json()["detail"]["code"] == "ALLERGEN_VIOLATION"

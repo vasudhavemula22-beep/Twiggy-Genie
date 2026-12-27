@@ -262,6 +262,10 @@ def search_restaurants(
         if any(tok in spice_words for tok in raw_tokens) and effective_min_spice is None:
             effective_min_spice = 3
         query_tokens = [tok for tok in raw_tokens if tok not in spice_words and tok not in stop_words]
+        # Map common dessert synonyms to the dataset's "Desserts" cuisine without
+        # affecting explicit restaurant name lookups such as "Sweet Express 40".
+        if query_tokens and all(tok in {"sweet", "sweets", "mithai"} for tok in query_tokens):
+            query_tokens = ["desserts"]
 
     results: list[dict[str, Any]] = []
     for r in restaurants:
